@@ -7,7 +7,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "release_asset_plan.py"
 spec = importlib.util.spec_from_file_location("release_asset_plan", SCRIPT)
-assert spec is not None and spec.loader is not None, f"could not load {SCRIPT}"
+if spec is None or spec.loader is None:
+    raise RuntimeError(f"could not load {SCRIPT}")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 BASE_PROJECTS = module.BASE_PROJECTS
