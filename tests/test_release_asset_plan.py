@@ -1,8 +1,18 @@
 from __future__ import annotations
 
+import importlib.util
 import unittest
+from pathlib import Path
 
-from scripts.release_asset_plan import BASE_PROJECTS, EXTRA_PROJECTS, release_plan
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = REPO_ROOT / "scripts" / "release_asset_plan.py"
+spec = importlib.util.spec_from_file_location("release_asset_plan", SCRIPT)
+assert spec is not None and spec.loader is not None, f"could not load {SCRIPT}"
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+BASE_PROJECTS = module.BASE_PROJECTS
+EXTRA_PROJECTS = module.EXTRA_PROJECTS
+release_plan = module.release_plan
 
 
 class ReleaseAssetPlanTest(unittest.TestCase):
