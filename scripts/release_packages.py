@@ -299,9 +299,9 @@ def build_fallbacks(root: Path, manifest: Manifest, version: str) -> None:
             check=True,
         )
         expected = output / wheel_name(package, version, "any")
-        actual = list(output.glob("*.whl"))
-        if actual != [expected]:
-            raise ReleaseError(f"{package.distribution}: expected only {expected.name}, found {[path.name for path in actual]}")
+        actual = set(output.glob("*.whl"))
+        if actual != {expected}:
+            raise ReleaseError(f"{package.distribution}: expected only {expected.name}, found {sorted(path.name for path in actual)}")
         check_wheel(root, package, expected, version)
         print(f"fallback wheel OK: {expected.relative_to(root)}")
 

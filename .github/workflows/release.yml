@@ -294,13 +294,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m venv /tmp/pydicom-oracle
           printf '%s\n' \
             'pydicom==3.0.2 --hash=sha256:abf971a5440f84dbaf42c4b6758e30e62480902584f8b270b9a5d146e278a07b' \
             > /tmp/pydicom-oracle-reqs.txt
-          /tmp/pydicom-oracle/bin/pip install --quiet --require-hashes \
-            -r /tmp/pydicom-oracle-reqs.txt
-          /tmp/pydicom-oracle/bin/pip install --quiet "numpy==2.5.3" "pytest==9.1.1"
+          # NumPy and pytest come from the locked pixi environment. Only the
+          # pure-Python pydicom oracle needs an isolated, hash-checked install.
+          pixi run python -m pip install --quiet --require-hashes \
+            --target /tmp/pydicom-oracle-packages -r /tmp/pydicom-oracle-reqs.txt
 
       - name: Differential suites (native backend, then forced fallback)
         run: |
@@ -322,8 +322,8 @@ jobs:
         run: pixi run bash scripts/test_all_sacrebleu.sh
       - name: Differential suite for pydicom-mojo (native backend, then forced fallback)
         run: |
-          PATH="/tmp/pydicom-oracle/bin:$PATH" PYTHONPATH=python/pydicom_mojo PYTHONNOUSERSITE=1 \
-            bash scripts/test_all_pydicom_rle.sh
+          PYTHONPATH="/tmp/pydicom-oracle-packages:python/pydicom_mojo" PYTHONNOUSERSITE=1 \
+            pixi run bash scripts/test_all_pydicom_rle.sh
           pixi run python -m pytest tests/test_pydicom_rle_packaging.py -q
 
       - name: Build + repair the platform wheels (delocate/auditwheel)
