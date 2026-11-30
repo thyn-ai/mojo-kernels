@@ -240,7 +240,7 @@ def check_linux_wheel_report(report: dict, maximum_glibc: tuple[int, int] = (2, 
 
 def check_linux_wheel(wheel_path: Path) -> None:
     try:
-        report = json.loads(subprocess.check_output(["auditwheel", "show", "--json", str(wheel_path)], text=True, stderr=subprocess.STDOUT))
+        report = json.loads(subprocess.check_output(["auditwheel", "show", "--json", str(wheel_path)], text=True))
     except subprocess.CalledProcessError as error:
         raise ReleaseError(f"auditwheel show failed for {wheel_path}: {error.output}") from error
     check_linux_wheel_report(report)

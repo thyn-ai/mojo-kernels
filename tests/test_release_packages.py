@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import json
 import re
 import sys
 import tarfile
@@ -12,6 +13,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "release_packages.py"
@@ -149,6 +151,12 @@ class ReleasePackagesTest(unittest.TestCase):
             with self.subTest(message=message):
                 with self.assertRaisesRegex(release_packages.ReleaseError, message):
                     release_packages.check_linux_wheel_report(report)
+
+    def test_linux_wheel_cli_does_not_merge_stderr_into_json(self) -> None:
+        report = {"overall_tag": "manylinux_2_35_x86_64", "versioned_symbols": {}, "external_libs": {}}
+        with mock.patch.object(release_packages.subprocess, "check_output", return_value=json.dumps(report)) as run:
+            release_packages.check_linux_wheel(Path("example.whl"))
+        self.assertNotIn("stderr", run.call_args.kwargs)
 
     def test_npm_platform_attribution(self) -> None:
         tarball = self.temp / "thyn-ai-fuse-mojo-darwin-arm64-0.2.7.tgz"
