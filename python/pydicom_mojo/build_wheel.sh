@@ -23,7 +23,7 @@ raw="$(ls dist/*.whl)"
 
 case "$(uname -s)" in
   Darwin) delocate-wheel -v -w dist-repaired "$raw" ;;
-  Linux)  auditwheel repair "$raw" -w dist-repaired ;;
+  Linux)  auditwheel repair --plat manylinux_2_35_x86_64 "$raw" -w dist-repaired ;;
   *)      echo "no wheel repair tool for $(uname -s); shipping unrepaired wheel" >&2
           mkdir -p dist-repaired && cp "$raw" dist-repaired/ ;;
 esac
