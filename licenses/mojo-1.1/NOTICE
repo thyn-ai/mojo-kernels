@@ -1,0 +1,20 @@
+Mojo runtime attribution
+========================
+
+The native artifacts in this repository contain Mojo 1.1.0 runtime libraries
+from the mojo-compiler 1.1.0 conda package, with only wheel-local load-path
+repairs. Their corresponding source is the modular/modular repository at tag
+mojo/v1.1.0, commit
+c6fa49f712fe15c99d0461ad2baaf2a15cbc58ce:
+
+  https://github.com/modular/modular/tree/mojo/v1.1.0
+
+The vendored libraries are libKGENCompilerRTShared,
+libAsyncRTRuntimeGlobals, and libMSupportGlobals. Their source files carry
+Apache License v2.0 with LLVM Exceptions headers. The accompanying LICENSE
+and Third-Party-Notices files are the exact files from that upstream tag.
+
+Copyright (c) 2026, Modular Inc. All rights reserved.
+
+The MAX metapackage and its separately licensed libAsyncRTMojoBindings library
+are not included in these artifacts.

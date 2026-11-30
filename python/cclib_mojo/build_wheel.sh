@@ -10,9 +10,9 @@
 #
 # Run inside the repo pixi environment (`pixi run wheel-cclib`).
 #
-# Note: the repair vendors Modular's Mojo runtime libraries into the wheel.
-# Redistribution terms for those binaries should be confirmed with Modular
-# before any public release of the wheels.
+# Only mojo-compiler's Apache-2.0-with-LLVM-exception runtime is vendored.
+# hatch_build.py includes licenses/mojo-1.1; the MAX metapackage and its
+# separately licensed AsyncRT bindings are not used.
 set -euo pipefail
 
 cd "$(dirname "$0")"
