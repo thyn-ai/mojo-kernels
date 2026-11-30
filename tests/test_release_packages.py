@@ -128,6 +128,28 @@ class ReleasePackagesTest(unittest.TestCase):
         with self.assertRaisesRegex(release_packages.ReleaseError, "forbidden proprietary runtime"):
             release_packages.check_wheel(REPO_ROOT, package, native, self.version)
 
+    def test_linux_report_accepts_compatible_tags_and_ignores_private_symbols(self) -> None:
+        for tag in ("manylinux1_x86_64", "manylinux2010_x86_64", "manylinux2014_x86_64", "manylinux_2_17_x86_64", "manylinux_2_35_x86_64"):
+            with self.subTest(tag=tag):
+                report = {
+                    "overall_tag": tag,
+                    "versioned_symbols": {"libc.so.6": ["GLIBC_2.2.5", "GLIBC_2.34", "GLIBC_PRIVATE"]},
+                    "external_libs": {},
+                }
+                release_packages.check_linux_wheel_report(report)
+
+    def test_linux_report_rejects_newer_platforms_symbols_and_external_libraries(self) -> None:
+        cases = (
+            ({"overall_tag": "manylinux_2_36_x86_64", "versioned_symbols": {}, "external_libs": {}}, "exceeds the glibc"),
+            ({"overall_tag": "manylinux_2_35_x86_64", "versioned_symbols": {"libc.so.6": ["GLIBC_2.36"]}, "external_libs": {}}, "symbols newer"),
+            ({"overall_tag": "manylinux_2_35_x86_64", "versioned_symbols": {}, "external_libs": {"libbad.so": {}}}, "unvendored external"),
+            ({"overall_tag": "not-a-tag", "versioned_symbols": {}, "external_libs": {}}, "unrecognized Linux wheel platform"),
+        )
+        for report, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(release_packages.ReleaseError, message):
+                    release_packages.check_linux_wheel_report(report)
+
     def test_npm_platform_attribution(self) -> None:
         tarball = self.temp / "thyn-ai-fuse-mojo-darwin-arm64-0.2.7.tgz"
         with tarfile.open(tarball, "w:gz") as archive:

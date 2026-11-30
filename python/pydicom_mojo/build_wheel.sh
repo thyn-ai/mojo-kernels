@@ -19,34 +19,23 @@ cd "$repo_root/python/pydicom_mojo"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 rm -rf dist dist-repaired
 python -m build --wheel --no-isolation --outdir dist .
-raw="$(ls dist/*.whl)"
+raw_wheels=(dist/*.whl)
+if [ "${#raw_wheels[@]}" -ne 1 ] || [ ! -f "${raw_wheels[0]}" ]; then
+  echo "expected exactly one raw wheel, found: ${raw_wheels[*]}" >&2
+  exit 1
+fi
+raw="${raw_wheels[0]}"
 
 case "$(uname -s)" in
   Darwin) delocate-wheel -v -w dist-repaired "$raw" ;;
   Linux)
     auditwheel repair --plat manylinux_2_35_x86_64 --only-plat "$raw" -w dist-repaired
-    repaired="$(ls dist-repaired/*.whl)"
-    python - "$repaired" <<'PY'
-import json
-import subprocess
-import sys
-
-wheel = sys.argv[1]
-report = json.loads(subprocess.check_output(["auditwheel", "show", "--json", wheel], text=True))
-if report["overall_tag"] != "manylinux_2_35_x86_64":
-    raise SystemExit(f"unexpected repaired wheel platform: {report['overall_tag']}")
-newer = sorted(
-    symbol
-    for symbols in report["versioned_symbols"].values()
-    for symbol in symbols
-    if symbol.startswith("GLIBC_") and tuple(map(int, symbol.removeprefix("GLIBC_").split("."))) > (2, 35)
-)
-if newer:
-    raise SystemExit(f"wheel requires glibc symbols newer than 2.35: {newer}")
-if report["external_libs"]:
-    raise SystemExit(f"wheel has unvendored external libraries: {report['external_libs']}")
-print("auditwheel glibc check OK: no GLIBC symbols beyond 2.35 and no external libraries")
-PY
+    repaired_wheels=(dist-repaired/*.whl)
+    if [ "${#repaired_wheels[@]}" -ne 1 ] || [ ! -f "${repaired_wheels[0]}" ]; then
+      echo "expected exactly one repaired wheel, found: ${repaired_wheels[*]}" >&2
+      exit 1
+    fi
+    python "$repo_root/scripts/release_packages.py" check-linux-wheel "${repaired_wheels[0]}"
     ;;
   *)      echo "no wheel repair tool for $(uname -s); shipping unrepaired wheel" >&2
           mkdir -p dist-repaired && cp "$raw" dist-repaired/ ;;

@@ -205,6 +205,48 @@ def check_wheel(root: Path, package: Package, wheel_path: Path, version: str) ->
                 raise ReleaseError(f"{wheel_path.name}: pure wheel contains native files: {native_files}")
 
 
+def check_linux_wheel_report(report: dict, maximum_glibc: tuple[int, int] = (2, 35)) -> None:
+    overall_tag = report.get("overall_tag")
+    legacy_glibc = {
+        "manylinux1_x86_64": (2, 5),
+        "manylinux2010_x86_64": (2, 12),
+        "manylinux2014_x86_64": (2, 17),
+    }
+    match = re.fullmatch(r"manylinux_(\d+)_(\d+)_x86_64", overall_tag or "")
+    if match:
+        overall_glibc = (int(match.group(1)), int(match.group(2)))
+    elif overall_tag in legacy_glibc:
+        overall_glibc = legacy_glibc[overall_tag]
+    else:
+        raise ReleaseError(f"unrecognized Linux wheel platform tag: {overall_tag!r}")
+    if overall_glibc > maximum_glibc:
+        raise ReleaseError(f"wheel platform {overall_tag} exceeds the glibc {maximum_glibc[0]}.{maximum_glibc[1]} floor")
+
+    newer = set()
+    for symbols in report.get("versioned_symbols", {}).values():
+        for symbol in symbols:
+            if not symbol.startswith("GLIBC_"):
+                continue
+            parts = symbol.removeprefix("GLIBC_").split(".")
+            if not all(part.isdigit() for part in parts):
+                continue
+            if tuple(map(int, parts)) > maximum_glibc:
+                newer.add(symbol)
+    if newer:
+        raise ReleaseError(f"wheel requires glibc symbols newer than {maximum_glibc[0]}.{maximum_glibc[1]}: {sorted(newer)}")
+    if report.get("external_libs"):
+        raise ReleaseError(f"wheel has unvendored external libraries: {report['external_libs']}")
+
+
+def check_linux_wheel(wheel_path: Path) -> None:
+    try:
+        report = json.loads(subprocess.check_output(["auditwheel", "show", "--json", str(wheel_path)], text=True, stderr=subprocess.STDOUT))
+    except subprocess.CalledProcessError as error:
+        raise ReleaseError(f"auditwheel show failed for {wheel_path}: {error.output}") from error
+    check_linux_wheel_report(report)
+    print(f"auditwheel platform check OK: {wheel_path.name} (glibc <= 2.35, no external libraries)")
+
+
 def check_npm_attribution(root: Path, tarball_path: Path) -> None:
     with tarfile.open(tarball_path, "r:gz") as archive:
         members = {member.name: member for member in archive.getmembers() if member.isfile()}
@@ -358,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
     stage.add_argument("--version")
     stage.add_argument("--assets", type=Path, default=Path("release-assets"))
     stage.add_argument("--output", type=Path, default=Path("pypi"))
+    linux = subparsers.add_parser("check-linux-wheel")
+    linux.add_argument("--version")
+    linux.add_argument("wheel", type=Path)
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
@@ -377,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
             select_assets(root, args.assets, manifest, version, args.runner_os)
         elif args.command == "stage-pypi":
             stage_pypi(root, args.assets, args.output, manifest, version)
+        elif args.command == "check-linux-wheel":
+            check_linux_wheel(args.wheel)
     except (ReleaseError, FileNotFoundError, KeyError, json.JSONDecodeError, tomllib.TOMLDecodeError, zipfile.BadZipFile, tarfile.TarError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
