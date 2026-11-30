@@ -23,7 +23,31 @@ raw="$(ls dist/*.whl)"
 
 case "$(uname -s)" in
   Darwin) delocate-wheel -v -w dist-repaired "$raw" ;;
-  Linux)  auditwheel repair --plat manylinux_2_35_x86_64 "$raw" -w dist-repaired ;;
+  Linux)
+    auditwheel repair --plat manylinux_2_35_x86_64 --only-plat "$raw" -w dist-repaired
+    repaired="$(ls dist-repaired/*.whl)"
+    python - "$repaired" <<'PY'
+import json
+import subprocess
+import sys
+
+wheel = sys.argv[1]
+report = json.loads(subprocess.check_output(["auditwheel", "show", "--json", wheel], text=True))
+if report["overall_tag"] != "manylinux_2_35_x86_64":
+    raise SystemExit(f"unexpected repaired wheel platform: {report['overall_tag']}")
+newer = sorted(
+    symbol
+    for symbols in report["versioned_symbols"].values()
+    for symbol in symbols
+    if symbol.startswith("GLIBC_") and tuple(map(int, symbol.removeprefix("GLIBC_").split("."))) > (2, 35)
+)
+if newer:
+    raise SystemExit(f"wheel requires glibc symbols newer than 2.35: {newer}")
+if report["external_libs"]:
+    raise SystemExit(f"wheel has unvendored external libraries: {report['external_libs']}")
+print("auditwheel glibc check OK: no GLIBC symbols beyond 2.35 and no external libraries")
+PY
+    ;;
   *)      echo "no wheel repair tool for $(uname -s); shipping unrepaired wheel" >&2
           mkdir -p dist-repaired && cp "$raw" dist-repaired/ ;;
 esac
