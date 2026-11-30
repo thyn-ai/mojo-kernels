@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "wheel_platforms": {
+    "Linux": "manylinux_2_35_x86_64",
+    "macOS": "macosx_14_0_arm64"
+  },
+  "python_packages": [
+    {
+      "distribution": "bm25-mojo",
+      "directory": "bm25_mojo",
+      "wheel_stem": "bm25_mojo",
+      "pure_wheel_env": "BM25_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "BM25_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run build-kernel-bm25",
+      "test_command": "pixi run test"
+    },
+    {
+      "distribution": "cclib-mojo",
+      "directory": "cclib_mojo",
+      "wheel_stem": "cclib_mojo",
+      "pure_wheel_env": "CCLIB_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "CCLIB_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run build-kernel-gaussgrid",
+      "test_command": "pixi run test-cclib"
+    },
+    {
+      "distribution": "croniter-mojo",
+      "directory": "croniter_mojo",
+      "wheel_stem": "croniter_mojo",
+      "pure_wheel_env": "CRONITER_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "CRONITER_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/croniter/build.sh",
+      "test_command": "pixi run bash scripts/test_all_croniter.sh"
+    },
+    {
+      "distribution": "jsonpath-mojo",
+      "directory": "jsonpath_mojo",
+      "wheel_stem": "jsonpath_mojo",
+      "pure_wheel_env": "JSONPATH_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "JSONPATH_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/jsonpath/build.sh",
+      "test_command": "pixi run bash scripts/test_all_jsonpath.sh"
+    },
+    {
+      "distribution": "jsonschema-mojo",
+      "directory": "jsonschema_mojo",
+      "wheel_stem": "jsonschema_mojo",
+      "pure_wheel_env": "JSONSCHEMA_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "JSONSCHEMA_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/jsonschema/build.sh",
+      "test_command": "pixi run bash scripts/test_all_jsonschema.sh"
+    },
+    {
+      "distribution": "sacrebleu-mojo",
+      "directory": "sacrebleu_mojo",
+      "wheel_stem": "sacrebleu_mojo",
+      "pure_wheel_env": "SACREBLEU_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "SACREBLEU_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/sacrebleu/build.sh",
+      "test_command": "pixi run bash scripts/test_all_sacrebleu.sh"
+    },
+    {
+      "distribution": "pydicom-mojo",
+      "directory": "pydicom_mojo",
+      "wheel_stem": "pydicom_mojo",
+      "pure_wheel_env": "PYDICOM_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "PYDICOM_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/pydicom-rle/build.sh",
+      "test_command": "bash scripts/test_all_pydicom_rle.sh"
+    }
+  ],
+  "npm_asset_stems": [
+    "thyn-ai-fuse-mojo-core",
+    "thyn-ai-fuse-mojo-darwin-arm64",
+    "thyn-ai-fuse-mojo-linux-x64"
+  ]
+}
