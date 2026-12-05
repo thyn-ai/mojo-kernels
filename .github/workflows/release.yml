@@ -6,6 +6,8 @@
 #
 #   * bm25-mojo, cclib-mojo, croniter-mojo, jsonpath-mojo, jsonschema-mojo and sacrebleu-mojo
 #     platform wheels (macOS arm64, Linux x86_64) plus one py3-none-any fallback wheel each
+#   * difflib-mojo and slugify-mojo join that set only when MOJO_REDISTRIBUTION_APPROVED=true;
+#     otherwise their build/publish steps are skipped and the existing asset set is unchanged
 #   * the @thyn-ai/fuse-mojo-core, @thyn-ai/fuse-mojo-darwin-arm64 and @thyn-ai/fuse-mojo-linux-x64
 #     npm tarballs
 #   * SHA256SUMS over all of the above
@@ -104,6 +106,10 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       prerelease: ${{ steps.resolve.outputs.prerelease }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
+      extra_kernels: ${{ steps.resolve.outputs.extra_kernels }}
+      projects: ${{ steps.resolve.outputs.projects }}
+      wheel_count: ${{ steps.resolve.outputs.wheel_count }}
+      asset_count: ${{ steps.resolve.outputs.asset_count }}
     steps:
       # Dispatch-only pre-flight, before any checkout. A re-run must be
       # dispatched on the tag itself and name it again in `tag`; the input
@@ -155,6 +161,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           REF_NAME: ${{ github.ref_name }}
+          MOJO_REDISTRIBUTION_APPROVED: ${{ vars.MOJO_REDISTRIBUTION_APPROVED }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "true" ]; then
@@ -183,13 +190,25 @@ jobs:
           else
             PRERELEASE=true
           fi
+          APPROVED="${MOJO_REDISTRIBUTION_APPROVED:-false}"
+          if [ "$APPROVED" != "true" ] && [ "$APPROVED" != "false" ]; then
+            echo "::error::MOJO_REDISTRIBUTION_APPROVED must be true or false when set." >&2
+            exit 1
+          fi
+          python3 -m unittest discover -s tests -p test_release_asset_plan.py
+          PLAN="$(python3 scripts/release_asset_plan.py --approved "$APPROVED")"
           {
             echo "tag=$TAG"
             echo "version=$VERSION"
             echo "prerelease=$PRERELEASE"
             echo "dry_run=$DRY_RUN"
+            echo "extra_kernels=$(jq -r '.extra_kernels' <<<"$PLAN")"
+            echo "projects=$(jq -c '.projects' <<<"$PLAN")"
+            echo "wheel_count=$(jq -r '.wheel_count' <<<"$PLAN")"
+            echo "asset_count=$(jq -r '.asset_count' <<<"$PLAN")"
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $TAG (version $VERSION) from $(git rev-parse HEAD); dry_run=$DRY_RUN prerelease=$PRERELEASE"
+          echo "Release asset plan: $PLAN"
 
       # The release notes are the CHANGELOG.md entry for the version (written
       # by release-please in the release pull request). The composer's unit
@@ -281,9 +300,18 @@ jobs:
         run: pixi run bash kernels/jsonschema/build.sh
       - name: Build the sacrebleu Mojo kernel
         run: pixi run bash kernels/sacrebleu/build.sh
+      - name: Build the approved difflib and slugify Mojo kernels
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        run: |
+          set -euo pipefail
+          pixi run bash kernels/difflib/build.sh
+          pixi run bash kernels/slugify/build.sh
       - name: Assert the Linux kernels stay on the x86-64-v3 baseline
         if: runner.os == 'Linux'
         run: bash scripts/check_x86_64_baseline.sh kernels/bm25/build/libbm25mojo.so kernels/gaussgrid/build/libgaussgridmojo.so kernels/fuse/build/libfusemojo.so kernels/croniter/build/libcronitermojo.so kernels/jsonpath/build/libjsonpathmojo.so kernels/jsonschema/build/libjsonschemamojo.so kernels/sacrebleu/build/libsacremojo.so
+      - name: Assert the approved Linux kernels stay on the x86-64-v3 baseline
+        if: runner.os == 'Linux' && needs.preflight.outputs.extra_kernels == 'true'
+        run: bash scripts/check_x86_64_baseline.sh kernels/difflib/build/libdifflibmojo.so kernels/slugify/build/libslugifymojo.so
 
       - name: Differential suites (native backend, then forced fallback)
         run: |
@@ -308,6 +336,13 @@ jobs:
           export PYTHONNOUSERSITE=1
           pixi run python -m pytest tests/test_sacrebleu_differential.py tests/test_sacrebleu_loader.py -q
           SACREBLEU_MOJO_DISABLE_NATIVE=1 pixi run python -m pytest tests/test_sacrebleu_differential.py tests/test_sacrebleu_loader.py -q
+      - name: Differential suites for approved difflib-mojo and slugify-mojo
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        run: |
+          set -euo pipefail
+          PYTHONPATH="python/difflib_mojo" PYTHONNOUSERSITE=1 pixi run python -m pytest tests/test_difflib_differential.py tests/test_difflib_loader.py -q
+          PYTHONPATH="python/difflib_mojo" PYTHONNOUSERSITE=1 DIFFLIB_MOJO_DISABLE_NATIVE=1 pixi run python -m pytest tests/test_difflib_differential.py tests/test_difflib_loader.py -q
+          pixi run bash scripts/test_all_slugify.sh
 
       - name: Build + repair the platform wheels (delocate/auditwheel)
         run: |
@@ -337,6 +372,12 @@ jobs:
           esac
           rm -rf dist && mv dist-repaired dist
           ls -la dist/
+      - name: Build + repair the approved difflib-mojo and slugify-mojo wheels
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        run: |
+          set -euo pipefail
+          PYTHONNOUSERSITE=1 pixi run bash python/difflib_mojo/build_wheel.sh
+          PYTHONNOUSERSITE=1 pixi run bash python/slugify_mojo/build_wheel.sh
 
       - name: Build the py3-none-any fallback wheels (Linux only)
         if: runner.os == 'Linux'
@@ -344,6 +385,22 @@ jobs:
         run: |
           set -euo pipefail
           for pkg in bm25_mojo cclib_mojo croniter_mojo jsonpath_mojo jsonschema_mojo sacrebleu_mojo; do
+            prefix="${pkg^^}"
+            rm -rf "python/${pkg}/dist-pure"
+            env "${prefix}_ALLOW_PURE_WHEEL=1" \
+              pixi run python -m build --wheel --no-isolation --outdir "python/${pkg}/dist-pure" "python/${pkg}"
+            for whl in "python/${pkg}/dist-pure"/*.whl; do
+              case "$whl" in
+                *-py3-none-any.whl) ;;
+                *) echo "::error::expected a py3-none-any fallback wheel for ${pkg}, got ${whl}" >&2; exit 1 ;;
+              esac
+            done
+          done
+      - name: Build the approved py3-none-any fallback wheels (Linux only)
+        if: runner.os == 'Linux' && needs.preflight.outputs.extra_kernels == 'true'
+        run: |
+          set -euo pipefail
+          for pkg in difflib_mojo slugify_mojo; do
             prefix="${pkg^^}"
             rm -rf "python/${pkg}/dist-pure"
             env "${prefix}_ALLOW_PURE_WHEEL=1" \
@@ -575,6 +632,56 @@ jobs:
           assert bleu.counts == [11, 8, 7, 6]
           print("fallback smoke OK")
           EOF
+      - name: Smoke-test the approved difflib-mojo wheel in a clean venv
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/difflib-release-smoke
+          /tmp/difflib-release-smoke/bin/pip install --quiet python/difflib_mojo/dist/*.whl
+          repo_root="$PWD"
+          mv .pixi .pixi-hidden
+          trap 'mv "$repo_root/.pixi-hidden" "$repo_root/.pixi"' EXIT
+          cd /tmp
+          /tmp/difflib-release-smoke/bin/python - <<'EOF'
+          import difflib
+          import difflib_mojo
+
+          a = "private Thread currentThread;"
+          b = "private volatile Thread currentThread;"
+          native = difflib_mojo.SequenceMatcher(lambda x: x == " ", a, b)
+          reference = difflib.SequenceMatcher(lambda x: x == " ", a, b)
+          assert native.ratio() == reference.ratio()
+          assert native.get_opcodes() == reference.get_opcodes()
+          assert difflib_mojo.get_close_matches_batch(["appel", "pupy"], ["ape", "apple", "peach", "puppy"], 2, 0.6) == [["apple", "ape"], ["puppy"]]
+          info = difflib_mojo.backend_info()
+          assert info["native_available"], info
+          print("wheel smoke OK:", difflib_mojo.__version__, info["native_source"])
+          EOF
+      - name: Smoke-test the approved slugify-mojo wheel in a clean venv
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/slugify-release-smoke
+          /tmp/slugify-release-smoke/bin/pip install --quiet python/slugify_mojo/dist/*.whl
+          repo_root="$PWD"
+          mv .pixi .pixi-hidden
+          trap 'mv "$repo_root/.pixi-hidden" "$repo_root/.pixi"' EXIT
+          cd /tmp
+          /tmp/slugify-release-smoke/bin/python "$repo_root/python/slugify_mojo/quickstart.py" > /tmp/slugify-release-native.txt
+          SLUGIFY_MOJO_DISABLE_NATIVE=1 /tmp/slugify-release-smoke/bin/python "$repo_root/python/slugify_mojo/quickstart.py" > /tmp/slugify-release-fallback.txt
+          /tmp/slugify-release-smoke/bin/python - <<'EOF'
+          import re
+          import slugify_mojo
+
+          info = slugify_mojo.backend_info()
+          assert info["native_available"], info
+          def checksum(path):
+              match = re.search(r"slug checksum: ([0-9a-f]{64})", open(path).read())
+              assert match, path
+              return match.group(1)
+          assert checksum("/tmp/slugify-release-native.txt") == checksum("/tmp/slugify-release-fallback.txt")
+          print("wheel smoke OK:", slugify_mojo.__version__, info["native_source"])
+          EOF
       - name: Smoke-test the fuse-mojo tarballs in a fresh npm project (native + simulated-Windows fallback)
         env:
           FUSE_MOJO_DIST: typescript/fuse-mojo/dist
@@ -591,12 +698,17 @@ jobs:
       # on the other OS has no kernel in it, so only the native one is kept.
       # The platform-independent core tarball comes from the Linux runner.
       - name: Select this platform's release assets
+        env:
+          EXTRA_KERNELS: ${{ needs.preflight.outputs.extra_kernels }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
           cp python/bm25_mojo/dist/*.whl python/cclib_mojo/dist/*.whl \
             python/croniter_mojo/dist/*.whl python/jsonpath_mojo/dist/*.whl \
             python/jsonschema_mojo/dist/*.whl python/sacrebleu_mojo/dist/*.whl release-assets/
+          if [ "${EXTRA_KERNELS}" = "true" ]; then
+            cp python/difflib_mojo/dist/*.whl python/slugify_mojo/dist/*.whl release-assets/
+          fi
           if [ "$RUNNER_OS" = "Linux" ]; then
             for whl in python/*/dist-pure/*.whl; do
               [ -f "$whl" ] || continue
@@ -643,6 +755,8 @@ jobs:
       - name: Check the asset set is complete and unambiguous
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_WHEELS: ${{ needs.preflight.outputs.wheel_count }}
+          EXPECTED_ASSETS: ${{ needs.preflight.outputs.asset_count }}
         working-directory: release-assets
         run: |
           set -euo pipefail
@@ -650,8 +764,8 @@ jobs:
           wheels=$(find . -maxdepth 1 -name '*.whl' | wc -l)
           tarballs=$(find . -maxdepth 1 -name '*.tgz' | wc -l)
           total=$(find . -maxdepth 1 -type f | wc -l)
-          if [ "$wheels" -ne 18 ] || [ "$tarballs" -ne 3 ] || [ "$total" -ne 21 ]; then
-            echo "::error::Expected 18 wheels (6 projects x 2 platforms + 6 py3-none-any fallbacks) + 3 npm tarballs, found $wheels + $tarballs ($total files)." >&2
+          if [ "$wheels" -ne "$EXPECTED_WHEELS" ] || [ "$tarballs" -ne 3 ] || [ "$total" -ne "$EXPECTED_ASSETS" ]; then
+            echo "::error::Expected $EXPECTED_WHEELS wheels + 3 npm tarballs ($EXPECTED_ASSETS files), found $wheels + $tarballs ($total files)." >&2
             exit 1
           fi
           for f in *; do
@@ -661,7 +775,7 @@ jobs:
             esac
           done
 
-      # SHA256SUMS lists the seven distributables and ships as an asset in
+      # SHA256SUMS lists every distributable and ships as an asset in
       # its own right, so it is signed and attested like the rest. The
       # provenance subjects are the distributables plus SHA256SUMS: exactly
       # the files the Release carries, by asset name, in the sha256sum format
@@ -876,15 +990,15 @@ jobs:
       # One directory per project: each upload step exchanges its own OIDC
       # token, scoped to that project.
       - name: Stage the wheels per project
+        env:
+          PROJECTS: ${{ needs.preflight.outputs.projects }}
         run: |
           set -euo pipefail
-          mkdir -p pypi/bm25-mojo pypi/cclib-mojo pypi/croniter-mojo pypi/jsonpath-mojo pypi/jsonschema-mojo pypi/sacrebleu-mojo
-          cp release-assets/bm25_mojo-*.whl pypi/bm25-mojo/
-          cp release-assets/cclib_mojo-*.whl pypi/cclib-mojo/
-          cp release-assets/croniter_mojo-*.whl pypi/croniter-mojo/
-          cp release-assets/jsonpath_mojo-*.whl pypi/jsonpath-mojo/
-          cp release-assets/jsonschema_mojo-*.whl pypi/jsonschema-mojo/
-          cp release-assets/sacrebleu_mojo-*.whl pypi/sacrebleu-mojo/
+          for project in $(jq -r '.[]' <<<"$PROJECTS"); do
+            package="${project//-/_}"
+            mkdir -p "pypi/$project"
+            cp "release-assets/$package"-*.whl "pypi/$project/"
+          done
           ls -la pypi/*
 
       - name: Publish bm25-mojo
@@ -905,6 +1019,20 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: pypi/cclib-mojo/
+          skip-existing: true
+          password: ${{ secrets.PYPI_TOKEN }}
+      - name: Publish difflib-mojo
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pypi/difflib-mojo/
+          skip-existing: true
+          password: ${{ secrets.PYPI_TOKEN }}
+      - name: Publish slugify-mojo
+        if: needs.preflight.outputs.extra_kernels == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pypi/slugify-mojo/
           skip-existing: true
           password: ${{ secrets.PYPI_TOKEN }}
       - name: Publish croniter-mojo

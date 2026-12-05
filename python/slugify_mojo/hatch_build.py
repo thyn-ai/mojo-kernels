@@ -73,6 +73,12 @@ class CustomBuildHook(BuildHookInterface):
 
         force_include = build_data.setdefault("force_include", {})
         force_include[src] = f"slugify_mojo/_native/{os.path.basename(src)}"
+        notices = os.path.abspath(os.path.join(self.root, "..", "..", "licenses", "modular"))
+        for name in ("LICENSE", "Third-Party-Notices", "ATTRIBUTION.txt"):
+            path = os.path.join(notices, name)
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"Modular redistribution notice missing: {path}")
+            force_include[path] = f"slugify_mojo/licenses/modular/{name}"
 
         build_data["pure_python"] = False
         build_data["infer_tag"] = False
