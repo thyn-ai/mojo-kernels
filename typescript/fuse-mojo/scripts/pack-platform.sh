@@ -9,9 +9,9 @@
 #
 # Run inside the repo pixi environment (`pixi run pack-fuse`).
 #
-# Note: the repair vendors Modular's Mojo runtime libraries into the npm
-# package. Redistribution terms for those binaries should be confirmed with
-# Modular before any public release of the packages.
+# Only mojo-compiler's Apache-2.0-with-LLVM-exception runtime is vendored.
+# The package includes the corresponding licenses/mojo-1.1 notices; the MAX
+# metapackage and its separately licensed AsyncRT bindings are not used.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -63,6 +63,12 @@ case "$(uname -s)" in
     done
     ;;
 esac
+
+mkdir -p "$pkg_dir/lib/licenses/mojo-1.1"
+cp "$repo_root/licenses/mojo-1.1/LICENSE" \
+  "$repo_root/licenses/mojo-1.1/NOTICE" \
+  "$repo_root/licenses/mojo-1.1/Third-Party-Notices" \
+  "$pkg_dir/lib/licenses/mojo-1.1/"
 
 echo "packed $pkg_dir:"
 ls -la "$pkg_dir/lib"
