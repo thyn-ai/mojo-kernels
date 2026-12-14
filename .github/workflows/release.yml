@@ -393,9 +393,9 @@ jobs:
           EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          args=()
-          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
-          pixi run python scripts/release_packages.py fallback "${args[@]}"
+          set --
+          if [ -n "$EXTRA_MANIFEST" ]; then set -- --extra-manifest "$EXTRA_MANIFEST"; fi
+          pixi run python scripts/release_packages.py fallback "$@"
 
       - name: Pack + repair the fuse-mojo platform package (delocate/patchelf)
         run: pixi run pack-fuse
@@ -736,9 +736,9 @@ jobs:
           EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          args=()
-          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
-          python3 scripts/release_packages.py select-assets "${args[@]}" --runner-os "$RUNNER_OS"
+          set -- --runner-os "$RUNNER_OS"
+          if [ -n "$EXTRA_MANIFEST" ]; then set -- --extra-manifest "$EXTRA_MANIFEST" "$@"; fi
+          python3 scripts/release_packages.py select-assets "$@"
           case "$RUNNER_OS" in
             Linux) cp typescript/fuse-mojo/dist/thyn-ai-fuse-mojo-core-*.tgz typescript/fuse-mojo/dist/thyn-ai-fuse-mojo-linux-x64-*.tgz release-assets/ ;;
             macOS) cp typescript/fuse-mojo/dist/thyn-ai-fuse-mojo-darwin-arm64-*.tgz release-assets/ ;;
@@ -787,10 +787,10 @@ jobs:
           EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          args=()
-          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
+          set -- --version "$VERSION"
+          if [ -n "$EXTRA_MANIFEST" ]; then set -- --extra-manifest "$EXTRA_MANIFEST" "$@"; fi
           ls -la release-assets
-          python3 scripts/release_packages.py check-assets "${args[@]}" --version "$VERSION"
+          python3 scripts/release_packages.py check-assets "$@"
 
       # SHA256SUMS lists the distributables and ships as an asset in
       # its own right, so it is signed and attested like the rest. The
@@ -1016,9 +1016,9 @@ jobs:
           EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          args=()
-          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
-          python3 scripts/release_packages.py stage-pypi "${args[@]}" --version "$VERSION"
+          set -- --version "$VERSION"
+          if [ -n "$EXTRA_MANIFEST" ]; then set -- --extra-manifest "$EXTRA_MANIFEST" "$@"; fi
+          python3 scripts/release_packages.py stage-pypi "$@"
           ls -la pypi/*
 
       - name: Publish bm25-mojo
