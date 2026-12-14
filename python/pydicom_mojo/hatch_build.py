@@ -73,6 +73,9 @@ class CustomBuildHook(BuildHookInterface):
 
         force_include = build_data.setdefault("force_include", {})
         force_include[src] = f"pydicom_mojo/_native/{os.path.basename(src)}"
+        for license_name in ("LICENSE", "NOTICE", "Third-Party-Notices"):
+            license_path = os.path.abspath(os.path.join(self.root, "..", "..", "licenses", "mojo-1.1", license_name))
+            force_include[license_path] = f"pydicom_mojo/_licenses/mojo-1.1/{license_name}"
 
         build_data["pure_python"] = False
         build_data["infer_tag"] = False

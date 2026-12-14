@@ -9,9 +9,9 @@
 #
 # Run inside the repo pixi environment (`pixi run bash python/pydicom_mojo/build_wheel.sh`).
 #
-# Note: the repair vendors Modular's Mojo runtime libraries into the wheel.
-# Redistribution terms for those binaries should be confirmed with Modular
-# before any public release of the wheels.
+# Only mojo-compiler's Apache-2.0-with-LLVM-exception runtime is vendored.
+# hatch_build.py includes licenses/mojo-1.1; the MAX metapackage and its
+# separately licensed AsyncRT bindings are not used.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -19,11 +19,24 @@ cd "$repo_root/python/pydicom_mojo"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 rm -rf dist dist-repaired
 python -m build --wheel --no-isolation --outdir dist .
-raw="$(ls dist/*.whl)"
+raw_wheels=(dist/*.whl)
+if [ "${#raw_wheels[@]}" -ne 1 ] || [ ! -f "${raw_wheels[0]}" ]; then
+  echo "expected exactly one raw wheel, found: ${raw_wheels[*]}" >&2
+  exit 1
+fi
+raw="${raw_wheels[0]}"
 
 case "$(uname -s)" in
   Darwin) delocate-wheel -v -w dist-repaired "$raw" ;;
-  Linux)  auditwheel repair "$raw" -w dist-repaired ;;
+  Linux)
+    auditwheel repair --plat manylinux_2_35_x86_64 --only-plat "$raw" -w dist-repaired
+    repaired_wheels=(dist-repaired/*.whl)
+    if [ "${#repaired_wheels[@]}" -ne 1 ] || [ ! -f "${repaired_wheels[0]}" ]; then
+      echo "expected exactly one repaired wheel, found: ${repaired_wheels[*]}" >&2
+      exit 1
+    fi
+    python "$repo_root/scripts/release_packages.py" check-linux-wheel "${repaired_wheels[0]}"
+    ;;
   *)      echo "no wheel repair tool for $(uname -s); shipping unrepaired wheel" >&2
           mkdir -p dist-repaired && cp "$raw" dist-repaired/ ;;
 esac

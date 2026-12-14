@@ -1,9 +1,10 @@
 # Releasing
 
 A release of this repository is one `vX.Y.Z` tag that ships every
-distributable at that version: the `bm25-mojo` and `cclib-mojo` platform
-wheels (macOS arm64, Linux x86_64) and the `@thyn-ai/fuse-mojo-core`,
-`@thyn-ai/fuse-mojo-darwin-arm64` and `@thyn-ai/fuse-mojo-linux-x64` npm tarballs. Two
+distributable at that version: platform wheels (macOS arm64, Linux x86_64)
+and pure-Python fallbacks for the seven Python projects listed below, plus
+the `@thyn-ai/fuse-mojo-core`, `@thyn-ai/fuse-mojo-darwin-arm64` and
+`@thyn-ai/fuse-mojo-linux-x64` npm tarballs. Two
 workflows cut it: [`release-please.yml`](./.github/workflows/release-please.yml)
 opens the release pull request and, when that merges, creates the tag and
 the GitHub Release; [`release.yml`](./.github/workflows/release.yml) builds,
@@ -33,11 +34,23 @@ for that tag:
 | `jsonschema_mojo-X.Y.Z-py3-none-any.whl` | jsonschema-mojo pure-Python fallback wheel |
 | `sacrebleu_mojo-X.Y.Z-py3-none-{manylinux_2_35_x86_64,macosx_14_0_arm64}.whl` | sacrebleu-mojo platform wheels, Mojo runtime vendored |
 | `sacrebleu_mojo-X.Y.Z-py3-none-any.whl` | sacrebleu-mojo pure-Python fallback wheel |
+| `pydicom_mojo-X.Y.Z-py3-none-{manylinux_2_35_x86_64,macosx_14_0_arm64}.whl` | pydicom-mojo platform wheels, Mojo runtime vendored |
+| `pydicom_mojo-X.Y.Z-py3-none-any.whl` | pydicom-mojo pure-Python fallback wheel |
 | `fuse-mojo-core-X.Y.Z.tgz` | `@thyn-ai/fuse-mojo-core` (wrapper + vendored Fuse.js fallback) |
 | `fuse-mojo-linux-x64-X.Y.Z.tgz`, `fuse-mojo-darwin-arm64-X.Y.Z.tgz` | `@thyn-ai/fuse-mojo-*` platform packages, one kernel each |
-| `SHA256SUMS` | SHA-256 of the 21 distributables above |
+| `SHA256SUMS` | SHA-256 of the 24 distributables above |
 | `<asset>.sigstore.json` (one per asset, `SHA256SUMS` included) | keyless [Sigstore](https://www.sigstore.dev/) signature bundle, signed by the `release.yml` run itself |
-| `multiple.intoto.jsonl` | [SLSA](https://slsa.dev/) build provenance covering all 21 distributables, from the [SLSA generic generator](https://github.com/slsa-framework/slsa-github-generator) |
+| `multiple.intoto.jsonl` | [SLSA](https://slsa.dev/) build provenance covering all 24 distributables, from the [SLSA generic generator](https://github.com/slsa-framework/slsa-github-generator) |
+
+[`release-packages.json`](./release-packages.json) is the explicit opt-in for
+Python release projects. `scripts/release_packages.py` uses it to build pure
+wheels, select and validate exact assets, and stage each PyPI upload. The
+preflight coverage check also requires each listed project's native build,
+native/fallback differential suite, repaired wheel, clean installed-wheel
+smoke test, documentation row and isolated publish step. `ci.yml` runs the
+same check on every pull request. Adding a manifest entry without any of
+those paths fails before the build; an unexpected or missing artifact fails
+again before signing.
 
 The kernels inside them are built for a fixed instruction-set baseline, not
 for the CPU of whichever runner GitHub hands out: Linux x86-64 kernels for
@@ -54,8 +67,8 @@ machine without that CPU's extensions.
 ## Platform support limits
 
 Native wheels are only produced for the CPU/OS combinations Modular's Mojo
-toolchain supports. As of the pinned `max = "26.6.*"` / `mojo = "1.1.*"`
-release, Modular's conda channel provides the `mojo` and `mojo-compiler`
+toolchain supports. As of the pinned `mojo = "1.1.*"` release, Modular's
+conda channel provides the `mojo` and `mojo-compiler`
 packages only for `linux-64` and `osx-arm64`; the repo's `pixi.toml`
 accordingly declares only those two platforms. There is no native Mojo
 compiler for Windows (Windows users run Mojo under WSL) or for Intel macOS,
@@ -135,9 +148,9 @@ release-please writes and a maintainer merges.
 
    | Job | Runs when | What it does |
    | --- | --- | --- |
-   | `preflight` | always | validates the tag (and, on a re-run, that the run was dispatched on it), checks that every package version equals the tag's, and that `CHANGELOG.md` has a `## [X.Y.Z]` entry for it (fatal on a dry run, a warning on a release) |
+   | `preflight` | always | validates the tag (and, on a re-run, that the run was dispatched on it), checks that every package version equals the tag's, tests and enforces the release-package manifest, and checks that `CHANGELOG.md` has a `## [X.Y.Z]` entry for it (fatal on a dry run, a warning on a release) |
    | `build` (ubuntu, macos) | always | kernels, differential suites, wheels, npm tarballs, smoke tests; each runner keeps the assets it can vouch for |
-   | `sign` | always | `SHA256SUMS`; `cosign sign-blob` per asset with the job's OIDC identity; verifies every bundle; computes the provenance subjects |
+   | `sign` | always | validates exact asset names, versions and attribution; writes `SHA256SUMS`; `cosign sign-blob` per asset with the job's OIDC identity; verifies every bundle; computes the provenance subjects |
    | `release` | not on a dry run | finds the GitHub Release release-please published for the tag and keeps its notes (a blank body, a same-tag draft or no release at all gets notes composed from `CHANGELOG.md`), uploads assets and bundles |
    | `provenance` | always | SLSA generic generator; `multiple.intoto.jsonl` to the Release (or a workflow artifact on a dry run) |
    | `publish-pypi` | `PUBLISH_PYPI == "true"` | `pypa/gh-action-pypi-publish`, Trusted Publishing, PEP 740 attestations, `skip-existing` |
@@ -213,7 +226,7 @@ gh workflow run release.yml -R thyn-ai/mojo-kernels --ref <branch> -f dry_run=tr
 ```
 
 It builds, signs and attests the branch tip and leaves two workflow
-artifacts on the run: `release-assets` (the 21 distributables,
+artifacts on the run: `release-assets` (the 24 distributables,
 `SHA256SUMS`, and one `.sigstore.json` per file) and `multiple.intoto.jsonl`.
 Download them with `gh run download <run-id>` and verify them as below, with
 `--certificate-identity .../release.yml@refs/heads/<branch>` and
@@ -232,8 +245,11 @@ Download them with `gh run download <run-id>` and verify them as below, with
   already published by then, so the notes fall back to GitHub's generated
   list instead (a `Release-As:` override over commits that are all hidden
   types is how an entry ends up empty).
-- An asset set that is not exactly 18 wheels (6 projects x 2 platforms + 6 py3-none-any fallbacks) and 3 npm tarballs, all
-  carrying the version.
+- A release manifest entry whose build, test, wheel, fallback, smoke, asset,
+  documentation or PyPI-publish path is absent.
+- An asset set that is not exactly 21 wheels (7 projects x 2 platforms + 7 py3-none-any fallbacks) and 3 npm tarballs, all
+  carrying the version, with valid package metadata and attribution and no
+  proprietary `libAsyncRTMojoBindings` runtime.
 - A signature bundle that does not verify against the run's own identity.
 
 ## One-time setup (owner)
@@ -278,21 +294,39 @@ registry jobs and it is done once.
 ### Before anything is published
 
 The wheels and platform packages vendor Modular's Mojo runtime libraries
-(that is what makes them self-contained). Confirm the redistribution terms
-for those binaries with Modular before flipping either variable; the build
-scripts carry the same note.
+(that is what makes them self-contained). The release toolchain deliberately
+uses `mojo = "1.1.*"` without the MAX metapackage: the kernels do not use MAX,
+and installing it makes the compiler link the separately licensed
+`libAsyncRTMojoBindings` into every kernel. The remaining vendored runtime
+libraries (`libKGENCompilerRTShared`, `libAsyncRTRuntimeGlobals` and
+`libMSupportGlobals`) come from `mojo-compiler` 1.1.0 and carry Apache-2.0
+with LLVM Exceptions terms in their exact upstream source at
+[`mojo/v1.1.0`](https://github.com/modular/modular/tree/mojo/v1.1.0), commit
+`c6fa49f712fe15c99d0461ad2baaf2a15cbc58ce`. The upstream MAX Community
+License's separately licensed-components clause gives those component terms
+priority; redistribution is therefore permitted with the Apache notices.
 
-### PyPI: `bm25-mojo` and `cclib-mojo`
+Every native wheel and Fuse platform tarball includes the exact upstream
+`LICENSE` and `Third-Party-Notices`, plus a `NOTICE` recording the source tag
+and load-path-only repair, under `licenses/mojo-1.1/`. The release validator
+compares those bytes and refuses the proprietary AsyncRT bindings. Do not
+re-add the MAX metapackage or vendor another runtime without a new upstream
+license review and corresponding attribution checks.
 
-Register a *pending* Trusted Publisher for each project (neither exists on
-PyPI yet; a pending publisher creates the project on first use):
+### PyPI: Python release projects
+
+Every `distribution` in `release-packages.json` needs a Trusted Publisher:
+`bm25-mojo`, `cclib-mojo`, `croniter-mojo`, `jsonpath-mojo`,
+`jsonschema-mojo`, `sacrebleu-mojo` and `pydicom-mojo`. For a project not yet
+on PyPI, register a *pending* Trusted Publisher (first use creates the
+project); for an existing project, add the publisher in its project settings.
 
 1. Open <https://pypi.org/manage/account/publishing/>, section
    **GitHub**, and add, once per project:
 
    | Field | Value |
    | --- | --- |
-   | PyPI project name | `bm25-mojo`, then `cclib-mojo` |
+   | PyPI project name | one `distribution` from `release-packages.json` |
    | Owner | `thyn-ai` |
    | Repository name | `mojo-kernels` |
    | Workflow name | `release.yml` |
