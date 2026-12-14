@@ -29,6 +29,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate the release package manifest
+        run: |
+          python3 -m unittest discover -s tests -p test_release_packages.py
+          python3 -m unittest discover -s tests -p test_release_asset_plan.py
+          python3 scripts/release_packages.py check-coverage
+          python3 scripts/release_packages.py check-coverage --extra-manifest release-extra-packages.json
+
       - name: Install pixi
         uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:

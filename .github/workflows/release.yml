@@ -4,8 +4,9 @@
 # per-kernel CI workflows use (pixi tasks, delocate/auditwheel/patchelf repair,
 # clean-environment smoke tests):
 #
-#   * bm25-mojo, cclib-mojo, croniter-mojo, jsonpath-mojo, jsonschema-mojo and sacrebleu-mojo
-#     platform wheels (macOS arm64, Linux x86_64) plus one py3-none-any fallback wheel each
+#   * bm25-mojo, cclib-mojo, croniter-mojo, jsonpath-mojo, jsonschema-mojo,
+#     sacrebleu-mojo and pydicom-mojo platform wheels (macOS arm64, Linux
+#     x86_64) plus one py3-none-any fallback wheel each
 #   * difflib-mojo and slugify-mojo join that set only when MOJO_REDISTRIBUTION_APPROVED=true;
 #     otherwise their build/publish steps are skipped and the existing asset set is unchanged
 #   * the @thyn-ai/fuse-mojo-core, @thyn-ai/fuse-mojo-darwin-arm64 and @thyn-ai/fuse-mojo-linux-x64
@@ -107,6 +108,7 @@ jobs:
       prerelease: ${{ steps.resolve.outputs.prerelease }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
       extra_kernels: ${{ steps.resolve.outputs.extra_kernels }}
+      extra_manifest: ${{ steps.resolve.outputs.extra_manifest }}
       projects: ${{ steps.resolve.outputs.projects }}
       wheel_count: ${{ steps.resolve.outputs.wheel_count }}
       asset_count: ${{ steps.resolve.outputs.asset_count }}
@@ -181,6 +183,8 @@ jobs:
           # differs from the tag. readme-install.yml runs the same check on
           # every release pull request, so drift fails before the merge.
           python3 -m unittest discover -s tests -p test_version_locations.py
+          python3 -m unittest discover -s tests -p test_release_packages.py
+          python3 scripts/release_packages.py check-coverage
           VERSION="$(EXPECTED_VERSION="${TAG#v}" python3 scripts/version_locations.py)"
           if [ -z "$TAG" ]; then
             TAG="v${VERSION}"
@@ -195,14 +199,22 @@ jobs:
             echo "::error::MOJO_REDISTRIBUTION_APPROVED must be true or false when set." >&2
             exit 1
           fi
+          EXTRA_MANIFEST=""
+          MANIFEST_ARGS=()
+          if [ "$APPROVED" = "true" ]; then
+            EXTRA_MANIFEST="release-extra-packages.json"
+            MANIFEST_ARGS=(--extra-manifest "$EXTRA_MANIFEST")
+          fi
           python3 -m unittest discover -s tests -p test_release_asset_plan.py
+          python3 scripts/release_packages.py check-coverage "${MANIFEST_ARGS[@]}"
           PLAN="$(python3 scripts/release_asset_plan.py --approved "$APPROVED")"
           {
             echo "tag=$TAG"
             echo "version=$VERSION"
             echo "prerelease=$PRERELEASE"
             echo "dry_run=$DRY_RUN"
-            echo "extra_kernels=$(jq -r '.extra_kernels' <<<"$PLAN")"
+            echo "extra_kernels=$APPROVED"
+            echo "extra_manifest=$EXTRA_MANIFEST"
             echo "projects=$(jq -c '.projects' <<<"$PLAN")"
             echo "wheel_count=$(jq -r '.wheel_count' <<<"$PLAN")"
             echo "asset_count=$(jq -r '.asset_count' <<<"$PLAN")"
@@ -300,6 +312,8 @@ jobs:
         run: pixi run bash kernels/jsonschema/build.sh
       - name: Build the sacrebleu Mojo kernel
         run: pixi run bash kernels/sacrebleu/build.sh
+      - name: Build the pydicom-rle Mojo kernel
+        run: pixi run bash kernels/pydicom-rle/build.sh
       - name: Build the approved difflib and slugify Mojo kernels
         if: needs.preflight.outputs.extra_kernels == 'true'
         run: |
@@ -308,10 +322,22 @@ jobs:
           pixi run bash kernels/slugify/build.sh
       - name: Assert the Linux kernels stay on the x86-64-v3 baseline
         if: runner.os == 'Linux'
-        run: bash scripts/check_x86_64_baseline.sh kernels/bm25/build/libbm25mojo.so kernels/gaussgrid/build/libgaussgridmojo.so kernels/fuse/build/libfusemojo.so kernels/croniter/build/libcronitermojo.so kernels/jsonpath/build/libjsonpathmojo.so kernels/jsonschema/build/libjsonschemamojo.so kernels/sacrebleu/build/libsacremojo.so
+        run: bash scripts/check_x86_64_baseline.sh kernels/bm25/build/libbm25mojo.so kernels/gaussgrid/build/libgaussgridmojo.so kernels/fuse/build/libfusemojo.so kernels/croniter/build/libcronitermojo.so kernels/jsonpath/build/libjsonpathmojo.so kernels/jsonschema/build/libjsonschemamojo.so kernels/sacrebleu/build/libsacremojo.so kernels/pydicom-rle/build/librlemojo.so
       - name: Assert the approved Linux kernels stay on the x86-64-v3 baseline
         if: runner.os == 'Linux' && needs.preflight.outputs.extra_kernels == 'true'
         run: bash scripts/check_x86_64_baseline.sh kernels/difflib/build/libdifflibmojo.so kernels/slugify/build/libslugifymojo.so
+
+      - name: Provision the pydicom oracle (hash-verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            'pydicom==3.0.2 --hash=sha256:abf971a5440f84dbaf42c4b6758e30e62480902584f8b270b9a5d146e278a07b' \
+            > /tmp/pydicom-oracle-reqs.txt
+          # NumPy and pytest come from the locked pixi environment. Only the
+          # pure-Python pydicom oracle needs an isolated, hash-checked install.
+          pixi run python -m pip install --quiet --require-hashes \
+            --target /tmp/pydicom-oracle-packages -r /tmp/pydicom-oracle-reqs.txt
 
       - name: Differential suites (native backend, then forced fallback)
         run: |
@@ -330,12 +356,12 @@ jobs:
       - name: Differential suite for jsonschema-mojo (native backend, then forced fallback)
         run: pixi run bash scripts/test_all_jsonschema.sh
       - name: Differential suite for sacrebleu-mojo (native backend, then forced fallback)
-        shell: bash
+        run: pixi run bash scripts/test_all_sacrebleu.sh
+      - name: Differential suite for pydicom-mojo (native backend, then forced fallback)
         run: |
-          export PYTHONPATH="python/sacrebleu_mojo"
-          export PYTHONNOUSERSITE=1
-          pixi run python -m pytest tests/test_sacrebleu_differential.py tests/test_sacrebleu_loader.py -q
-          SACREBLEU_MOJO_DISABLE_NATIVE=1 pixi run python -m pytest tests/test_sacrebleu_differential.py tests/test_sacrebleu_loader.py -q
+          PYTHONPATH="/tmp/pydicom-oracle-packages:python/pydicom_mojo" PYTHONNOUSERSITE=1 \
+            pixi run bash scripts/test_all_pydicom_rle.sh
+          pixi run python -m pytest tests/test_pydicom_rle_packaging.py -q
       - name: Differential suites for approved difflib-mojo and slugify-mojo
         if: needs.preflight.outputs.extra_kernels == 'true'
         run: |
@@ -347,71 +373,29 @@ jobs:
       - name: Build + repair the platform wheels (delocate/auditwheel)
         run: |
           set -euo pipefail
-          pixi run wheel-bm25
-          pixi run wheel-cclib
-      - name: Build + repair the croniter-mojo platform wheel (delocate/auditwheel)
-        run: pixi run bash python/croniter_mojo/build_wheel.sh
-      - name: Build + repair the jsonpath-mojo platform wheel (delocate/auditwheel)
-        run: pixi run bash python/jsonpath_mojo/build_wheel.sh
-      - name: Build + repair the jsonschema-mojo platform wheel (delocate/auditwheel)
-        run: pixi run bash python/jsonschema_mojo/build_wheel.sh
-      - name: Build + repair the sacrebleu-mojo platform wheel (delocate/auditwheel)
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd python/sacrebleu_mojo
-          export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
-          rm -rf dist dist-repaired
-          pixi run python -m build --wheel --no-isolation --outdir dist .
-          wheels=(dist/*.whl)
-          if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "${wheels[0]}" ]; then echo "::error::expected exactly one wheel in dist/, found: ${wheels[*]}" >&2; exit 1; fi
-          raw="${wheels[0]}"
-          case "$(uname -s)" in
-            Darwin) pixi run delocate-wheel -v -w dist-repaired "$raw" ;;
-            Linux)  pixi run auditwheel repair "$raw" -w dist-repaired ;;
-          esac
-          rm -rf dist && mv dist-repaired dist
-          ls -la dist/
+          pixi run bash python/bm25_mojo/build_wheel.sh
+          pixi run bash python/cclib_mojo/build_wheel.sh
+          pixi run bash python/croniter_mojo/build_wheel.sh
+          pixi run bash python/jsonpath_mojo/build_wheel.sh
+          pixi run bash python/jsonschema_mojo/build_wheel.sh
+          pixi run bash python/sacrebleu_mojo/build_wheel.sh
+          pixi run bash python/pydicom_mojo/build_wheel.sh
       - name: Build + repair the approved difflib-mojo and slugify-mojo wheels
         if: needs.preflight.outputs.extra_kernels == 'true'
         run: |
           set -euo pipefail
-          PYTHONNOUSERSITE=1 pixi run bash python/difflib_mojo/build_wheel.sh
-          PYTHONNOUSERSITE=1 pixi run bash python/slugify_mojo/build_wheel.sh
+          pixi run bash python/difflib_mojo/build_wheel.sh
+          pixi run bash python/slugify_mojo/build_wheel.sh
 
       - name: Build the py3-none-any fallback wheels (Linux only)
         if: runner.os == 'Linux'
-        shell: bash
+        env:
+          EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          for pkg in bm25_mojo cclib_mojo croniter_mojo jsonpath_mojo jsonschema_mojo sacrebleu_mojo; do
-            prefix="${pkg^^}"
-            rm -rf "python/${pkg}/dist-pure"
-            env "${prefix}_ALLOW_PURE_WHEEL=1" \
-              pixi run python -m build --wheel --no-isolation --outdir "python/${pkg}/dist-pure" "python/${pkg}"
-            for whl in "python/${pkg}/dist-pure"/*.whl; do
-              case "$whl" in
-                *-py3-none-any.whl) ;;
-                *) echo "::error::expected a py3-none-any fallback wheel for ${pkg}, got ${whl}" >&2; exit 1 ;;
-              esac
-            done
-          done
-      - name: Build the approved py3-none-any fallback wheels (Linux only)
-        if: runner.os == 'Linux' && needs.preflight.outputs.extra_kernels == 'true'
-        run: |
-          set -euo pipefail
-          for pkg in difflib_mojo slugify_mojo; do
-            prefix="${pkg^^}"
-            rm -rf "python/${pkg}/dist-pure"
-            env "${prefix}_ALLOW_PURE_WHEEL=1" \
-              pixi run python -m build --wheel --no-isolation --outdir "python/${pkg}/dist-pure" "python/${pkg}"
-            for whl in "python/${pkg}/dist-pure"/*.whl; do
-              case "$whl" in
-                *-py3-none-any.whl) ;;
-                *) echo "::error::expected a py3-none-any fallback wheel for ${pkg}, got ${whl}" >&2; exit 1 ;;
-              esac
-            done
-          done
+          args=()
+          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
+          pixi run python scripts/release_packages.py fallback "${args[@]}"
 
       - name: Pack + repair the fuse-mojo platform package (delocate/patchelf)
         run: pixi run pack-fuse
@@ -429,6 +413,7 @@ jobs:
           trap 'mv "$repo_root/.pixi-hidden" "$repo_root/.pixi"' EXIT
           cd /tmp && /tmp/bm25-wheel-smoke/bin/python - <<'EOF'
           import bm25_mojo
+          import numpy as np
           # "world" appears in 1 of 3 docs, so its Okapi idf is positive and
           # only doc 0 may score > 0 (deterministic on both backends).
           bm25 = bm25_mojo.BM25Okapi([["hello", "world"], ["hello", "mojo"], ["goodbye", "sun"]])
@@ -437,7 +422,17 @@ jobs:
           assert scores[0] > 0 and scores[1] == 0 and scores[2] == 0, f"bad scores: {scores!r}"
           info = bm25_mojo.backend_info()
           assert info["native_available"], f"wheel must carry the native kernel: {info}"
+          np.save("/tmp/bm25-native-scores.npy", scores)
           print("wheel smoke OK:", bm25_mojo.__version__, info["native_source"])
+          EOF
+          BM25_MOJO_DISABLE_NATIVE=1 /tmp/bm25-wheel-smoke/bin/python - <<'EOF'
+          import bm25_mojo
+          import numpy as np
+          bm25 = bm25_mojo.BM25Okapi([["hello", "world"], ["hello", "mojo"], ["goodbye", "sun"]])
+          scores = bm25.get_scores(["world"])
+          assert not bm25_mojo.native_available(), "fallback was not forced"
+          np.testing.assert_array_equal(scores, np.load("/tmp/bm25-native-scores.npy"))
+          print("fallback smoke OK")
           EOF
 
       - name: Smoke-test the cclib-mojo wheel in a clean venv
@@ -632,7 +627,32 @@ jobs:
           assert bleu.counts == [11, 8, 7, 6]
           print("fallback smoke OK")
           EOF
-      - name: Smoke-test the approved difflib-mojo wheel in a clean venv
+      - name: Smoke-test the pydicom-mojo wheel in a clean venv
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/pydicom-rle-wheel-smoke
+          /tmp/pydicom-rle-wheel-smoke/bin/pip install --quiet python/pydicom_mojo/dist/*.whl
+          # Hide the pixi env: the installed wheel must use its own runtime.
+          repo_root="$PWD"
+          mv .pixi .pixi-hidden
+          trap 'mv "$repo_root/.pixi-hidden" "$repo_root/.pixi"' EXIT
+          cd /tmp
+          /tmp/pydicom-rle-wheel-smoke/bin/python "$repo_root/python/pydicom_mojo/examples/quickstart.py" | tee /tmp/pydicom-quickstart-native.txt
+          PYDICOM_MOJO_DISABLE_NATIVE=1 /tmp/pydicom-rle-wheel-smoke/bin/python "$repo_root/python/pydicom_mojo/examples/quickstart.py" | tee /tmp/pydicom-quickstart-fallback.txt
+          /tmp/pydicom-rle-wheel-smoke/bin/python - <<'EOF'
+          import pydicom_mojo
+
+          info = pydicom_mojo.backend_info()
+          assert info["native_available"], f"wheel must carry the native kernel: {info}"
+
+          native = open("/tmp/pydicom-quickstart-native.txt").read()
+          fallback = open("/tmp/pydicom-quickstart-fallback.txt").read()
+          strip = lambda text: "\n".join(line for line in text.splitlines() if not line.startswith("pydicom-mojo"))
+          assert strip(native) == strip(fallback), (native, fallback)
+          print("wheel smoke OK:", pydicom_mojo.__version__, info["native_source"])
+          EOF
+      - name: Smoke-test the difflib-mojo wheel in a clean venv
         if: needs.preflight.outputs.extra_kernels == 'true'
         run: |
           set -euo pipefail
@@ -657,7 +677,21 @@ jobs:
           assert info["native_available"], info
           print("wheel smoke OK:", difflib_mojo.__version__, info["native_source"])
           EOF
-      - name: Smoke-test the approved slugify-mojo wheel in a clean venv
+          DIFFLIB_MOJO_DISABLE_NATIVE=1 /tmp/difflib-release-smoke/bin/python - <<'EOF'
+          import difflib
+          import difflib_mojo
+
+          a = "private Thread currentThread;"
+          b = "private volatile Thread currentThread;"
+          fallback = difflib_mojo.SequenceMatcher(lambda x: x == " ", a, b)
+          reference = difflib.SequenceMatcher(lambda x: x == " ", a, b)
+          assert fallback.ratio() == reference.ratio()
+          assert fallback.get_opcodes() == reference.get_opcodes()
+          assert difflib_mojo.get_close_matches_batch(["appel", "pupy"], ["ape", "apple", "peach", "puppy"], 2, 0.6) == [["apple", "ape"], ["puppy"]]
+          assert not difflib_mojo.native_available()
+          print("fallback smoke OK")
+          EOF
+      - name: Smoke-test the slugify-mojo wheel in a clean venv
         if: needs.preflight.outputs.extra_kernels == 'true'
         run: |
           set -euo pipefail
@@ -699,22 +733,12 @@ jobs:
       # The platform-independent core tarball comes from the Linux runner.
       - name: Select this platform's release assets
         env:
-          EXTRA_KERNELS: ${{ needs.preflight.outputs.extra_kernels }}
+          EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          mkdir -p release-assets
-          cp python/bm25_mojo/dist/*.whl python/cclib_mojo/dist/*.whl \
-            python/croniter_mojo/dist/*.whl python/jsonpath_mojo/dist/*.whl \
-            python/jsonschema_mojo/dist/*.whl python/sacrebleu_mojo/dist/*.whl release-assets/
-          if [ "${EXTRA_KERNELS}" = "true" ]; then
-            cp python/difflib_mojo/dist/*.whl python/slugify_mojo/dist/*.whl release-assets/
-          fi
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            for whl in python/*/dist-pure/*.whl; do
-              [ -f "$whl" ] || continue
-              cp "$whl" release-assets/
-            done
-          fi
+          args=()
+          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
+          python3 scripts/release_packages.py select-assets "${args[@]}" --runner-os "$RUNNER_OS"
           case "$RUNNER_OS" in
             Linux) cp typescript/fuse-mojo/dist/thyn-ai-fuse-mojo-core-*.tgz typescript/fuse-mojo/dist/thyn-ai-fuse-mojo-linux-x64-*.tgz release-assets/ ;;
             macOS) cp typescript/fuse-mojo/dist/thyn-ai-fuse-mojo-darwin-arm64-*.tgz release-assets/ ;;
@@ -729,11 +753,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # Signs the bytes the Release will carry. Nothing is rebuilt or checked
-  # out here; the job holds the only `id-token: write` on the build side and
-  # uses it for one thing: a Fulcio certificate naming this workflow at this
-  # ref as the signer. Each bundle is verified against that identity before
-  # anything is uploaded.
+  # Signs the bytes the Release will carry. Nothing is rebuilt here; the
+  # checkout supplies only the manifest validator and legal reference files.
+  # The job holds the only `id-token: write` on the build side and uses it for
+  # one thing: a Fulcio certificate naming this workflow at this ref as the
+  # signer. Each bundle is verified against that identity before anything is
+  # uploaded.
   sign:
     name: sign the release assets (Sigstore keyless)
     needs: [preflight, build]
@@ -746,36 +771,28 @@ jobs:
       # sha256sum lines for every asset, base64-encoded: the provenance subjects.
       hashes: ${{ steps.subjects.outputs.hashes }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-*
           merge-multiple: true
           path: release-assets
 
-      - name: Check the asset set is complete and unambiguous
+      - name: Check the asset set, versions and attribution
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
-          EXPECTED_WHEELS: ${{ needs.preflight.outputs.wheel_count }}
-          EXPECTED_ASSETS: ${{ needs.preflight.outputs.asset_count }}
-        working-directory: release-assets
+          EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          ls -la
-          wheels=$(find . -maxdepth 1 -name '*.whl' | wc -l)
-          tarballs=$(find . -maxdepth 1 -name '*.tgz' | wc -l)
-          total=$(find . -maxdepth 1 -type f | wc -l)
-          if [ "$wheels" -ne "$EXPECTED_WHEELS" ] || [ "$tarballs" -ne 3 ] || [ "$total" -ne "$EXPECTED_ASSETS" ]; then
-            echo "::error::Expected $EXPECTED_WHEELS wheels + 3 npm tarballs ($EXPECTED_ASSETS files), found $wheels + $tarballs ($total files)." >&2
-            exit 1
-          fi
-          for f in *; do
-            case "$f" in
-              *"$VERSION"*) ;;
-              *) echo "::error::Asset '$f' does not carry version $VERSION." >&2; exit 1 ;;
-            esac
-          done
+          args=()
+          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
+          ls -la release-assets
+          python3 scripts/release_packages.py check-assets "${args[@]}" --version "$VERSION"
 
-      # SHA256SUMS lists every distributable and ships as an asset in
+      # SHA256SUMS lists the distributables and ships as an asset in
       # its own right, so it is signed and attested like the rest. The
       # provenance subjects are the distributables plus SHA256SUMS: exactly
       # the files the Release carries, by asset name, in the sha256sum format
@@ -965,12 +982,12 @@ jobs:
   # PyPI, gated on the repository variable PUBLISH_PYPI == "true". Dual-mode
   # auth: while the PYPI_TOKEN secret exists the publish steps use it (no PEP
   # 740 attestations -- those need OIDC); once trusted publishers are
-  # registered on PyPI for both projects AND the secret is deleted, the same
+  # registered on PyPI for every project AND the secret is deleted, the same
   # steps flip back to OIDC + attestations with no code change (RELEASING.md).
   # The token mode exists because the OIDC-only exchange fails with
   # `invalid-publisher` when no publisher is registered (v0.1.5, v0.1.6).
-  # Runs only after the Release and its provenance exist. No checkout, by
-  # design: it publishes artifacts the `build` job produced and nothing else.
+  # Runs only after the Release and its provenance exist. The checkout supplies
+  # the manifest validator; only artifacts from the `build` job are published.
   publish-pypi:
     name: publish the wheels to PyPI (token now, OIDC once publishers are registered)
     needs: [preflight, sign, release, provenance]
@@ -982,6 +999,10 @@ jobs:
       contents: read
       id-token: write # PyPI Trusted Publishing (OIDC) and PEP 740 attestations
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
@@ -991,14 +1012,13 @@ jobs:
       # token, scoped to that project.
       - name: Stage the wheels per project
         env:
-          PROJECTS: ${{ needs.preflight.outputs.projects }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          EXTRA_MANIFEST: ${{ needs.preflight.outputs.extra_manifest }}
         run: |
           set -euo pipefail
-          for project in $(jq -r '.[]' <<<"$PROJECTS"); do
-            package="${project//-/_}"
-            mkdir -p "pypi/$project"
-            cp "release-assets/$package"-*.whl "pypi/$project/"
-          done
+          args=()
+          if [ -n "$EXTRA_MANIFEST" ]; then args=(--extra-manifest "$EXTRA_MANIFEST"); fi
+          python3 scripts/release_packages.py stage-pypi "${args[@]}" --version "$VERSION"
           ls -la pypi/*
 
       - name: Publish bm25-mojo
@@ -1057,6 +1077,12 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: pypi/sacrebleu-mojo/
+          skip-existing: true
+          password: ${{ secrets.PYPI_TOKEN }}
+      - name: Publish pydicom-mojo
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pypi/pydicom-mojo/
           skip-existing: true
           password: ${{ secrets.PYPI_TOKEN }}
 

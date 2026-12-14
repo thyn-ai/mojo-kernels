@@ -26,10 +26,13 @@ platforms = [
 ]
 
 [dependencies]
-# Mojo ships as part of MAX; max-core pins the mojo-compiler package.
-max = "26.6.*"
+# Only the Mojo toolchain is needed. The MAX metapackage also links every
+# kernel against the proprietary AsyncRT Mojo bindings, which these kernels
+# do not use and which must not be vendored into their redistributable wheels.
 mojo = "1.1.*"
 python = "3.12.*"
+# Keep the test environment on the conda NumPy build previously selected by MAX.
+numpy = "==2.5.3"
 # pip is what a few kernel CI workflows and scripts/test_all_*.sh (langdetect,
 # metpy, ta) still use to provision their pinned, test-only oracle packages
 # into a --target directory (`pixi run python -m pip install --target ...
@@ -56,7 +59,6 @@ libopenblas = { version = "*", build = "pthreads*" }
 patchelf = ">=0.17"
 
 [pypi-dependencies]
-numpy = ">=1.26,<3"
 # Test/benchmark oracle only: the differential suite compares bm25_mojo against
 # the reference rank_bm25 package element-wise. Not a runtime dependency of the
 # published wrapper. Pinned: the oracle must be the published PyPI release.
