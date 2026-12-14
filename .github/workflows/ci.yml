@@ -33,6 +33,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_release_packages.py
           python3 -m unittest discover -s tests -p test_release_asset_plan.py
+          python3 -m unittest discover -s tests -p test_difflib_slugify_packaging.py
           python3 scripts/release_packages.py check-coverage
           python3 scripts/release_packages.py check-coverage --extra-manifest release-extra-packages.json
 

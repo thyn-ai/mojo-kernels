@@ -129,7 +129,12 @@ def load_release_manifest(root: Path, extra_manifest: Path | None = None) -> Man
     extra = load_manifest(root, str(extra_manifest))
     if manifest.wheel_platforms != extra.wheel_platforms or manifest.npm_asset_stems != extra.npm_asset_stems:
         raise ReleaseError("extra release manifest platforms and npm assets must match the base manifest")
-    return Manifest(manifest.wheel_platforms, manifest.python_packages + extra.python_packages, manifest.npm_asset_stems)
+    packages = manifest.python_packages + extra.python_packages
+    for field in ("distribution", "directory", "wheel_stem", "pure_wheel_env", "native_disabled_env"):
+        values = [getattr(package, field) for package in packages]
+        if len(values) != len(set(values)):
+            raise ReleaseError(f"base and extra release manifests contain a duplicate {field}")
+    return Manifest(manifest.wheel_platforms, packages, manifest.npm_asset_stems)
 
 
 def wheel_name(package: Package, version: str, platform_tag: str) -> str:

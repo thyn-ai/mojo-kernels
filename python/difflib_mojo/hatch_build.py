@@ -75,6 +75,8 @@ class CustomBuildHook(BuildHookInterface):
         force_include[src] = f"difflib_mojo/_native/{os.path.basename(src)}"
         for license_name in ("LICENSE", "NOTICE", "Third-Party-Notices"):
             license_path = os.path.abspath(os.path.join(self.root, "..", "..", "licenses", "mojo-1.1", license_name))
+            if not os.path.isfile(license_path):
+                raise FileNotFoundError(f"Modular redistribution notice missing: {license_path}")
             force_include[license_path] = f"difflib_mojo/_licenses/mojo-1.1/{license_name}"
 
         build_data["pure_python"] = False
