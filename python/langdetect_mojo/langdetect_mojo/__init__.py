@@ -26,7 +26,7 @@ from langdetect_mojo.core import (
     set_seed,
 )
 
-__version__ = "0.2.8"  # x-release-please-version
+__version__ = "0.2.9"  # x-release-please-version
 __all__ = [
     "LangDetectError",
     "Language",

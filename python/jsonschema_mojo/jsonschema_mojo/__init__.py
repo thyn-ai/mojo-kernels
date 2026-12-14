@@ -31,7 +31,7 @@ from jsonschema_mojo.core import (
     validate,
 )
 
-__version__ = "0.2.8"  # x-release-please-version
+__version__ = "0.2.9"  # x-release-please-version
 __all__ = [
     "Draft202012Validator",
     "UnsupportedSchemaError",

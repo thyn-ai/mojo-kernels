@@ -10,6 +10,13 @@ Entries after 0.1.0 are written by [release-please](https://github.com/googleapi
 from the Conventional Commits merged since the previous tag, in the release
 pull request that cuts the version ([RELEASING.md](RELEASING.md)).
 
+## [0.2.9](https://github.com/thyn-ai/mojo-kernels/compare/v0.2.8...v0.2.9) (2026-12-14)
+
+
+### Fixed
+
+* clarify conventional squash title prefixes ([#121](https://github.com/thyn-ai/mojo-kernels/issues/121)) ([ae62a32](https://github.com/thyn-ai/mojo-kernels/commit/ae62a3245c49ee1907d75e480a08dc4cabce99f0))
+
 ## [0.2.8](https://github.com/thyn-ai/mojo-kernels/compare/v0.2.7...v0.2.8) (2026-12-14)
 
 

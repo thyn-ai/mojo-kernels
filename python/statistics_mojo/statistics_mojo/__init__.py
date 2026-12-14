@@ -50,7 +50,7 @@ from statistics_mojo.core import (
     variance_batch,
 )
 
-__version__ = "0.2.8"  # x-release-please-version
+__version__ = "0.2.9"  # x-release-please-version
 __all__ = [
     "StatisticsError",
     "mean",
