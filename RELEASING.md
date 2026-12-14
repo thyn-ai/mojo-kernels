@@ -36,11 +36,17 @@ for that tag:
 | `sacrebleu_mojo-X.Y.Z-py3-none-any.whl` | sacrebleu-mojo pure-Python fallback wheel |
 | `pydicom_mojo-X.Y.Z-py3-none-{manylinux_2_35_x86_64,macosx_14_0_arm64}.whl` | pydicom-mojo platform wheels, Mojo runtime vendored |
 | `pydicom_mojo-X.Y.Z-py3-none-any.whl` | pydicom-mojo pure-Python fallback wheel |
+| `difflib_mojo-X.Y.Z-py3-none-{manylinux_2_35_x86_64,macosx_14_0_arm64}.whl` | difflib-mojo platform wheels when redistribution is approved, Mojo runtime vendored |
+| `difflib_mojo-X.Y.Z-py3-none-any.whl` | difflib-mojo pure-Python fallback wheel when redistribution is approved |
+| `slugify_mojo-X.Y.Z-py3-none-{manylinux_2_35_x86_64,macosx_14_0_arm64}.whl` | slugify-mojo platform wheels when redistribution is approved, Mojo runtime vendored |
+| `slugify_mojo-X.Y.Z-py3-none-any.whl` | slugify-mojo pure-Python fallback wheel when redistribution is approved |
 | `fuse-mojo-core-X.Y.Z.tgz` | `@thyn-ai/fuse-mojo-core` (wrapper + vendored Fuse.js fallback) |
 | `fuse-mojo-linux-x64-X.Y.Z.tgz`, `fuse-mojo-darwin-arm64-X.Y.Z.tgz` | `@thyn-ai/fuse-mojo-*` platform packages, one kernel each |
-| `SHA256SUMS` | SHA-256 of the 24 distributables above |
+| `SHA256SUMS` | SHA-256 of the 24 default distributables, or 30 with approved redistribution |
 | `<asset>.sigstore.json` (one per asset, `SHA256SUMS` included) | keyless [Sigstore](https://www.sigstore.dev/) signature bundle, signed by the `release.yml` run itself |
-| `multiple.intoto.jsonl` | [SLSA](https://slsa.dev/) build provenance covering all 24 distributables, from the [SLSA generic generator](https://github.com/slsa-framework/slsa-github-generator) |
+| `multiple.intoto.jsonl` | [SLSA](https://slsa.dev/) build provenance covering every selected distributable, from the [SLSA generic generator](https://github.com/slsa-framework/slsa-github-generator) |
+
+With `MOJO_REDISTRIBUTION_APPROVED=true`, difflib-mojo and slugify-mojo add six wheels: the release has **30 distributables**, comprising **27 wheels (9 projects x 2 platforms + 9 py3-none-any fallbacks)** plus the three npm tarballs. Without that approval, the release remains the validated 24-asset set above and every optional build and publish step is skipped. [`release-extra-packages.json`](./release-extra-packages.json) is included only for that approved release and goes through the same manifest, attribution, fallback, selection, asset and PyPI-staging checks as the base manifest.
 
 [`release-packages.json`](./release-packages.json) is the explicit opt-in for
 Python release projects. `scripts/release_packages.py` uses it to build pure

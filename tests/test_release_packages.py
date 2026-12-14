@@ -58,6 +58,16 @@ class ReleasePackagesTest(unittest.TestCase):
     def test_repository_coverage_is_complete(self) -> None:
         self.assertEqual(release_packages.check_coverage(REPO_ROOT, self.manifest), [])
 
+    def test_optional_manifest_adds_two_projects_and_six_assets(self) -> None:
+        approved = release_packages.load_release_manifest(REPO_ROOT, Path("release-extra-packages.json"))
+        self.assertEqual(len(approved.python_packages), 9)
+        self.assertEqual(len(release_packages.expected_assets(approved, self.version)), 30)
+        self.assertEqual(
+            tuple(package.distribution for package in approved.python_packages[-2:]),
+            ("difflib-mojo", "slugify-mojo"),
+        )
+        self.assertEqual(release_packages.check_coverage(REPO_ROOT, approved), [])
+
     def test_coverage_names_an_omitted_pydicom_smoke_step(self) -> None:
         workflow = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         altered = re.sub(
@@ -162,6 +172,8 @@ class ReleasePackagesTest(unittest.TestCase):
         with mock.patch.object(release_packages.subprocess, "run", side_effect=error):
             with self.assertRaisesRegex(release_packages.ReleaseError, "invalid wheel"):
                 release_packages.check_linux_wheel(Path("broken.whl"))
+        with mock.patch.object(release_packages, "check_linux_wheel"):
+            self.assertEqual(release_packages.main(["check-linux-wheel", "example.whl"]), 0)
 
     def test_npm_platform_attribution(self) -> None:
         tarball = self.temp / "thyn-ai-fuse-mojo-darwin-arm64-0.2.7.tgz"
@@ -189,7 +201,8 @@ class ReleasePackagesTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
 
     def test_every_native_hook_and_fuse_pack_includes_mojo_notices(self) -> None:
-        for package in self.manifest.python_packages:
+        approved = release_packages.load_release_manifest(REPO_ROOT, Path("release-extra-packages.json"))
+        for package in approved.python_packages:
             hook = (REPO_ROOT / package.project_dir / "hatch_build.py").read_text(encoding="utf-8")
             self.assertIn(f"{package.directory}/_licenses/mojo-1.1/", hook)
             for name in release_packages.MOJO_LICENSE_FILES:

@@ -71,8 +71,8 @@ def _required_string(data: dict, key: str, context: str) -> str:
     return value
 
 
-def load_manifest(root: Path) -> Manifest:
-    path = root / "release-packages.json"
+def load_manifest(root: Path, manifest_name: str = "release-packages.json") -> Manifest:
+    path = root / manifest_name
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1:
         raise ReleaseError(f"{path}: schema_version must be 1")
@@ -120,6 +120,21 @@ def load_manifest(root: Path) -> Manifest:
     if len(npm_stems) != len(set(npm_stems)):
         raise ReleaseError("npm_asset_stems contains a duplicate")
     return Manifest(platforms, tuple(packages), tuple(npm_stems))
+
+
+def load_release_manifest(root: Path, extra_manifest: Path | None = None) -> Manifest:
+    manifest = load_manifest(root)
+    if extra_manifest is None:
+        return manifest
+    extra = load_manifest(root, str(extra_manifest))
+    if manifest.wheel_platforms != extra.wheel_platforms or manifest.npm_asset_stems != extra.npm_asset_stems:
+        raise ReleaseError("extra release manifest platforms and npm assets must match the base manifest")
+    packages = manifest.python_packages + extra.python_packages
+    for field in ("distribution", "directory", "wheel_stem", "pure_wheel_env", "native_disabled_env"):
+        values = [getattr(package, field) for package in packages]
+        if len(values) != len(set(values)):
+            raise ReleaseError(f"base and extra release manifests contain a duplicate {field}")
+    return Manifest(manifest.wheel_platforms, packages, manifest.npm_asset_stems)
 
 
 def wheel_name(package: Package, version: str, platform_tag: str) -> str:
@@ -396,24 +411,29 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("check-coverage", "fallback"):
         sub = subparsers.add_parser(name)
         sub.add_argument("--version")
+        sub.add_argument("--extra-manifest", type=Path)
     check = subparsers.add_parser("check-assets")
     check.add_argument("--version")
     check.add_argument("--assets", type=Path, default=Path("release-assets"))
+    check.add_argument("--extra-manifest", type=Path)
     select = subparsers.add_parser("select-assets")
     select.add_argument("--version")
     select.add_argument("--assets", type=Path, default=Path("release-assets"))
     select.add_argument("--runner-os", choices=("Linux", "macOS"), required=True)
+    select.add_argument("--extra-manifest", type=Path)
     stage = subparsers.add_parser("stage-pypi")
     stage.add_argument("--version")
     stage.add_argument("--assets", type=Path, default=Path("release-assets"))
     stage.add_argument("--output", type=Path, default=Path("pypi"))
+    stage.add_argument("--extra-manifest", type=Path)
     linux = subparsers.add_parser("check-linux-wheel")
     linux.add_argument("--version")
+    linux.add_argument("--extra-manifest", type=Path)
     linux.add_argument("wheel", type=Path)
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
-        manifest = load_manifest(root)
+        manifest = load_release_manifest(root, args.extra_manifest)
         version = _version(root, args.version)
         if args.command == "check-coverage":
             errors = check_coverage(root, manifest)

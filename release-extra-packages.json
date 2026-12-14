@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "wheel_platforms": {
+    "Linux": "manylinux_2_35_x86_64",
+    "macOS": "macosx_14_0_arm64"
+  },
+  "python_packages": [
+    {
+      "distribution": "difflib-mojo",
+      "directory": "difflib_mojo",
+      "wheel_stem": "difflib_mojo",
+      "pure_wheel_env": "DIFFLIB_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "DIFFLIB_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/difflib/build.sh",
+      "test_command": "PYTHONPATH=\"python/difflib_mojo\" PYTHONNOUSERSITE=1 pixi run python -m pytest tests/test_difflib_differential.py tests/test_difflib_loader.py -q"
+    },
+    {
+      "distribution": "slugify-mojo",
+      "directory": "slugify_mojo",
+      "wheel_stem": "slugify_mojo",
+      "pure_wheel_env": "SLUGIFY_MOJO_ALLOW_PURE_WHEEL",
+      "native_disabled_env": "SLUGIFY_MOJO_DISABLE_NATIVE",
+      "build_command": "pixi run bash kernels/slugify/build.sh",
+      "test_command": "pixi run bash scripts/test_all_slugify.sh"
+    }
+  ],
+  "npm_asset_stems": [
+    "thyn-ai-fuse-mojo-core",
+    "thyn-ai-fuse-mojo-darwin-arm64",
+    "thyn-ai-fuse-mojo-linux-x64"
+  ]
+}
