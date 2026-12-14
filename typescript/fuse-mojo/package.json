@@ -1,6 +1,6 @@
 {
   "name": "fuse-mojo-workspace",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "description": "fuse-mojo: drop-in faster replacement for Fuse.js, powered by a Mojo kernel.",
   "workspaces": [
