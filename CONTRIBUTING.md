@@ -236,6 +236,10 @@ ci(fuse): pin patchelf
   `ci`, `chore`, `build`, `refactor`, `test` and `style` never cut a release
   and do not appear in `CHANGELOG.md`. Write the title as the changelog
   line you want users to read; the scope becomes its bold prefix.
+- Write the title as `type(optional-scope): summary`. A bracketed prefix
+  such as `[mojo-kernels] Gate release assets` is not a Conventional Commit
+  type and release-please silently ignores the commit, even when the rest of
+  the title is well formed.
 - The squash commit's body is the pull request description, and
   release-please parses the whole message with a strict Conventional Commits
   grammar. A message it cannot parse is dropped silently: no changelog line,
