@@ -38,7 +38,7 @@
     "node": ">=18"
   },
   "dependencies": {
-    "koffi": "^3.3.8"
+    "koffi": "^3.5.0"
   },
   "repository": {
     "type": "git",
