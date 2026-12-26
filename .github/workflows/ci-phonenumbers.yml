@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pixi
-        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           # Install the pixi binary only. The tasks below install the environment
           # lazily on first `pixi run`, exactly as the previous curl|bash step did;
