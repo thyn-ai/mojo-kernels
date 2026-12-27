@@ -289,7 +289,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 22
           # No npm cache on the release path: a cache entry written by a
           # pull-request run must never feed a release build.
           package-manager-cache: false
